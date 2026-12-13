@@ -2,6 +2,11 @@
 
 Hier siehst du, was sich in jeder Version der App geändert hat.
 
+## [1.10.3] – 2026-12-13
+
+### Verbessert
+- Im Dashboard und im Leaderboard steht jetzt direkt in der Wochenübersicht, von wann bis wann jemand abwesend war.
+
 ## [1.10.2] – 2026-07-16
 
 ### Verbessert

@@ -1,10 +1,12 @@
 """Integration tests for the dashboard route."""
+import re
 from datetime import date, timedelta
 
 import pytest
 
 from app.models.activity import Activity
 from app.models.challenge import Challenge, ChallengeParticipation
+from app.models.sick_period import SickPeriod
 from app.models.user import User
 from app.services.weekly_summary import get_challenge_summary
 
@@ -334,6 +336,43 @@ def test_leaderboard_full_shows_all_participants(client, db):
     html = resp.data.decode()
     user_links = html.count('href="/challenge-activities/user/')
     assert user_links >= 7, f"Expected >=7 user links, got {user_links}"
+
+
+def test_dashboard_and_leaderboard_show_absence_dates_in_each_week(client, db):
+    user = _create_and_login(client, db)
+    challenge, _ = _create_challenge_with_participation(db, user.id)
+    today = date.today()
+    first_monday = today - timedelta(days=today.weekday(), weeks=2)
+    challenge.start_date = first_monday
+    friday = first_monday + timedelta(days=4)
+    sunday = first_monday + timedelta(days=6)
+    monday = first_monday + timedelta(days=7)
+    tuesday = first_monday + timedelta(days=8)
+    thursday = first_monday + timedelta(days=10)
+    for start, end in ((thursday, thursday), (friday, tuesday)):
+        db.session.add(SickPeriod(
+            user_id=user.id,
+            challenge_id=challenge.id,
+            start_date=start,
+            end_date=end,
+        ))
+    db.session.commit()
+
+    for path in ("/dashboard/", f"/dashboard/leaderboard/{challenge.public_id}"):
+        response = client.get(path)
+        assert response.status_code == 200
+        cells = re.findall(
+            r'<td[^>]+title="Abwesend">(.*?)</td>', response.text, re.DOTALL
+        )
+        assert len(cells) == 2
+        dates_in_cells = [
+            re.findall(r'<span class="d-block small text-nowrap">(.*?)</span>', cell)
+            for cell in cells
+        ]
+        assert dates_in_cells == [
+            [f"{friday:%d.%m.}–{sunday:%d.%m.}"],
+            [f"{monday:%d.%m.}–{tuesday:%d.%m.}", f"{thursday:%d.%m.}"],
+        ]
 
 
 def test_leaderboard_by_public_id_visible_to_non_participant(client, db):

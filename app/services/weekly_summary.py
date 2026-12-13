@@ -12,16 +12,16 @@ from app.models.sick_period import SickPeriod
 from app.services.penalty import get_week_mondays
 
 
-def _sick_days_from_periods(periods: list, week_start: date) -> int:
-    """Count sick days overlapping with the given week."""
+def _sick_ranges_in_week(
+    periods: list[SickPeriod], week_start: date
+) -> list[tuple[date, date]]:
+    """Return the portion of each absence that falls within the given week."""
     week_end = week_start + timedelta(days=6)
-    total = 0
-    for p in periods:
-        if p.start_date <= week_end and p.end_date >= week_start:
-            eff_start = max(p.start_date, week_start)
-            eff_end = min(p.end_date, week_end)
-            total += (eff_end - eff_start).days + 1
-    return min(total, 7)
+    return [
+        (max(period.start_date, week_start), min(period.end_date, week_end))
+        for period in periods
+        if period.start_date <= week_end and period.end_date >= week_start
+    ]
 
 
 def _fulfilled_in_week(fulfilled_set: set, user_id: int, week_start: date) -> int:
@@ -81,6 +81,7 @@ def get_challenge_summary(challenge: Challenge) -> dict:
                     date: {
                         "fulfilled_days": int,
                         "is_sick": bool,
+                        "sick_ranges": [(date, date), ...],  # clipped to the week
                         "penalty": float,
                         "overachieved": bool,  # True when fulfilled_days > weekly_goal
                     },
@@ -145,10 +146,12 @@ def get_challenge_summary(challenge: Challenge) -> dict:
 
         # (c) All sick periods for these participants, grouped per user.
         all_sick_periods = db.session.scalars(
-            db.select(SickPeriod).where(
+            db.select(SickPeriod)
+            .where(
                 SickPeriod.challenge_id == challenge.id,
                 SickPeriod.user_id.in_(participant_ids),
             )
+            .order_by(SickPeriod.start_date, SickPeriod.end_date)
         ).all()
         for sp in all_sick_periods:
             sick_by_user[sp.user_id].append(sp)
@@ -166,7 +169,10 @@ def get_challenge_summary(challenge: Challenge) -> dict:
 
         for week_start in weeks:
             fulfilled_days = _fulfilled_in_week(fulfilled_set, uid, week_start)
-            sick_days_val = _sick_days_from_periods(user_sick_periods, week_start)
+            sick_ranges = _sick_ranges_in_week(user_sick_periods, week_start)
+            sick_days_val = min(
+                7, sum((end - start).days + 1 for start, end in sick_ranges)
+            )
             is_sick = sick_days_val > 0
             override_amount = (
                 overrides.get((uid, week_start)) if sick_days_val == 0 else None
@@ -185,6 +191,7 @@ def get_challenge_summary(challenge: Challenge) -> dict:
                 "fulfilled_days": fulfilled_days,
                 "is_sick": is_sick,
                 "sick_days": sick_days_val,
+                "sick_ranges": sick_ranges,
                 "penalty": penalty,
                 # "3+" indicator: participant exceeded weekly goal
                 "overachieved": fulfilled_days > weekly_goal,

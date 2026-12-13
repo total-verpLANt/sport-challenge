@@ -1,0 +1,6 @@
+<td class="text-center bg-secondary bg-opacity-25" title="Abwesend">
+  <span aria-hidden="true">🚫</span><span class="visually-hidden">Abwesend</span>
+  {% for start, end in wd.sick_ranges %}
+  <span class="d-block small text-nowrap">{{ start.strftime('%d.%m.') }}{% if start != end %}–{{ end.strftime('%d.%m.') }}{% endif %}</span>
+  {% endfor %}
+</td>
